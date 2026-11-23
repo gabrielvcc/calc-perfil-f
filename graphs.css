@@ -15,9 +15,25 @@
 .graph-triple label { font-size: 11px; color: var(--medium-gray); }
 .graph-controls input, .graph-controls select { height: 38px; padding: 0 8px; font-size: 12px; }
 .graph-controls textarea { width: 100%; resize: vertical; padding: 9px; border: 1px solid var(--border-color); border-radius: 6px; font: inherit; font-size: 12px; }
-.graph-colors { display: flex; flex-wrap: wrap; gap: 8px 12px; }
-.graph-colors label { flex-direction: row; align-items: center; gap: 5px; font-size: 11px; }
-.graph-colors input[type="color"] { width: 22px; height: 22px; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.pressure-editor { min-width: 0; }
+.pressure-add-row { display: grid; grid-template-columns: minmax(0, 1fr) 38px; gap: 6px; }
+.pressure-add-row button { width: 38px; height: 38px; padding: 0; }
+.pressure-error { margin-top: 7px; color: #a03731; font-size: 11px; }
+.pressure-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; padding: 0; list-style: none; }
+.pressure-tag { display: flex; align-items: center; gap: 6px; min-width: 112px; max-width: 100%; padding: 5px 6px; border: 1px solid var(--border-color); border-radius: 5px; background: white; }
+.pressure-tag > label { display: flex; flex-direction: row; align-items: center; gap: 6px; min-width: 0; font-size: 11px; white-space: nowrap; }
+.pressure-tag input[type="color"], .pressure-base-color input[type="color"] { flex-shrink: 0; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
+.pressure-editor input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.pressure-editor input[type="color"]::-webkit-color-swatch { border: 1px solid #00000020; border-radius: 3px; }
+.pressure-tag .pressure-remove { flex-shrink: 0; width: 20px; height: 20px; min-height: 20px; margin-left: auto; padding: 0; border: 0; background: transparent; color: var(--medium-gray); box-shadow: none; }
+.pressure-remove .lucide { width: 13px; height: 13px; }
+.pressure-tag .pressure-remove:hover { color: #a03731; background: #fff1f0; transform: none; box-shadow: none; }
+.pressure-palette { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border: 1px solid var(--border-color); border-radius: 5px; background: #f0f3f5; }
+.pressure-palette button { min-height: 30px; padding: 5px; border: 0; border-radius: 3px; background: transparent; color: var(--medium-gray); font-size: 11px; box-shadow: none; }
+.pressure-palette button[aria-pressed="true"] { color: var(--blue-dark); background: white; box-shadow: 0 1px 3px #23364016; }
+.pressure-palette .lucide { width: 14px; height: 14px; }
+.graph-controls .pressure-base-color { display: flex; flex-direction: row; justify-content: space-between; align-items: center; min-height: 30px; margin-top: 8px; font-size: 11px; }
+.pressure-base-color input[type="color"] { width: 30px; height: 24px; }
 .graph-appearance { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
 .graph-appearance > label:first-child { width: 80px; }
 @media (max-width: 760px) { #generateGraphTop { display: none; } }

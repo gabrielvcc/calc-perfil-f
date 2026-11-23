@@ -2,9 +2,11 @@ import { authorizedFetch, getProfile, canUse } from './auth-client.js';
 import { pressureLabels } from './graph-labels.js';
 
 const palette = ['#2176c1', '#d94b45', '#dc9c17', '#23966f', '#e9712a', '#22a9b7', '#a855c7', '#9ba720', '#4656c7', '#e55b9d', '#607d8b', '#744b38'];
+const defaultPressures = [600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400];
 let root, chart, config, profiles = [], result = null, generatedTitle = '', selectedProfile = null;
 let openedGraph = null, snapshotSource = null, editedProfile = null, image = '', revision = 0, imageRevision = 0;
 let exporting = false, generatedRevision = -1;
+let pressureItems = [], pressureColorMode = 'colorful', pressureBaseColor = '#2176c1';
 const $ = (selector) => root.querySelector(selector);
 const fmt = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const description = (profile) => profile?.description ?? profile?.name ?? '';
@@ -55,27 +57,88 @@ function dirty() {
   for (const id of ['saveGraph', 'copyGraph', 'downloadGraph']) $(`#${id}`).disabled = true;
 }
 
-function pressures() {
-  return $('#graphPressures').value.trim().split(/[,;\s]+/).filter(Boolean).map(Number);
+function pressureError(text = '') {
+  $('#graphPressureError').textContent = text;
+  $('#graphPressureError').hidden = !text;
+  $('#graphPressureInput').setAttribute('aria-invalid', String(Boolean(text)));
 }
 
-function colors(values = null) {
-  const previous = new Map([...$('#graphColors').querySelectorAll('input')].map((input) => [input.dataset.pressure, input.value]));
-  $('#graphColors').replaceChildren();
-  pressures().slice(0, 20).forEach((pressure, index) => {
-    if (!Number.isFinite(pressure) || pressure <= 0) return;
-    const label = document.createElement('label');
-    const input = document.createElement('input'); input.type = 'color'; input.dataset.pressure = pressure;
-    input.value = values?.[index] || previous.get(String(pressure)) || palette[index % palette.length];
-    input.setAttribute('aria-label', `Cor de ${pressure} Pa`);
-    label.append(input, `${fmt(pressure)} Pa`); $('#graphColors').append(label);
+function schemeColors(count) {
+  if (pressureColorMode === 'colorful') return Array.from({ length: count }, (_, i) => palette[i % palette.length]);
+  const rgb = [1, 3, 5].map((start) => parseInt(pressureBaseColor.slice(start, start + 2), 16));
+  return Array.from({ length: count }, (_, i) => {
+    const position = count > 1 ? (2 * i / (count - 1)) - 1 : 0;
+    const target = position < 0 ? 0 : 255, amount = Math.abs(position) * (position < 0 ? 0.55 : 0.5);
+    return '#' + rgb.map((channel) => Math.round(channel + (target - channel) * amount).toString(16).padStart(2, '0')).join('');
   });
+}
+
+function renderPressureTags() {
+  const list = $('#graphPressureTags'); list.replaceChildren();
+  pressureItems.forEach((item, index) => {
+    const tag = document.createElement('li'); tag.className = 'pressure-tag'; tag.dataset.pressure = item.pressure;
+    const label = document.createElement('label'), color = document.createElement('input'), text = document.createElement('span');
+    color.type = 'color'; color.value = item.color; color.defaultValue = item.color;
+    color.setAttribute('aria-label', `Cor de ${fmt(item.pressure)} Pa`); color.title = `Cor de ${fmt(item.pressure)} Pa`;
+    color.addEventListener('input', (event) => { event.stopPropagation(); item.color = color.value; item.custom = true; dirty(); });
+    text.textContent = `${fmt(item.pressure)} Pa`; label.append(color, text);
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'pressure-remove';
+    remove.title = `Remover ${fmt(item.pressure)} Pa`; remove.setAttribute('aria-label', remove.title);
+    const icon = document.createElement('i'); icon.dataset.lucide = 'x'; icon.setAttribute('aria-hidden', 'true'); remove.append(icon);
+    remove.addEventListener('click', () => {
+      pressureItems = pressureItems.filter((entry) => entry !== item);
+      updatePressurePalette(); pressureError(); dirty();
+      const next = list.children[Math.min(index, list.children.length - 1)];
+      (next?.querySelector('button') || $('#graphPressureInput')).focus();
+    });
+    tag.append(label, remove); list.append(tag);
+  });
+  root.querySelectorAll('[data-pressure-palette]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.pressurePalette === pressureColorMode)));
+  $('#graphBaseColorControl').hidden = pressureColorMode !== 'gradient';
+  $('#graphBaseColor').value = pressureBaseColor;
+  window.lucide?.createIcons();
+}
+
+function updatePressurePalette(reset = false) {
+  const generated = schemeColors(pressureItems.length);
+  pressureItems.forEach((item, index) => {
+    if (reset || (pressureColorMode === 'gradient' && !item.custom)) item.color = generated[index];
+    if (reset) item.custom = false;
+  });
+  renderPressureTags();
+}
+
+function restorePressures(parameters = {}) {
+  pressureColorMode = parameters.color_mode || 'colorful';
+  pressureBaseColor = parameters.base_color || '#2176c1';
+  const values = parameters.pressures || defaultPressures, generated = schemeColors(values.length);
+  pressureItems = values.map((pressure, i) => {
+    const color = parameters.colors?.[i] || generated[i];
+    return { pressure, color, custom: color.toLowerCase() !== generated[i] };
+  });
+  $('#graphPressureInput').value = ''; pressureError(); renderPressureTags();
+}
+
+function addPressure(focus = true) {
+  const input = $('#graphPressureInput'), value = input.valueAsNumber;
+  let error = '';
+  if (!Number.isFinite(value) || value <= 0 || value > 100000) error = 'Informe uma pressão maior que zero e de até 100.000 Pa.';
+  else if (pressureItems.some((item) => item.pressure === value)) error = 'Essa pressão já foi adicionada.';
+  else if (pressureItems.length >= 20) error = 'Use no máximo 20 pressões.';
+  pressureError(error);
+  if (error) { input.focus(); return false; }
+  const color = palette.find((entry) => !pressureItems.some((item) => item.color === entry)) || palette[pressureItems.length % palette.length];
+  pressureItems.push({ pressure: value, color, custom: false });
+  pressureItems.sort((a, b) => a.pressure - b.pressure);
+  input.value = ''; updatePressurePalette(); dirty();
+  if (focus) input.focus();
+  return true;
 }
 
 function parameters() {
   const form = $('#graphForm');
   const data = Object.fromEntries(['x_min', 'x_max', 'x_tick', 'y_min', 'y_max', 'y_tick', 'sample_step', 'line_width'].map((key) => [key, Number(form.elements[key].value)]));
-  return { ...data, pressures: pressures(), colors: [...$('#graphColors').querySelectorAll('input')].map((input) => input.value), grid: form.elements.grid.checked, legend: form.elements.legend.checked };
+  return { ...data, pressures: pressureItems.map((item) => item.pressure), colors: pressureItems.map((item) => item.color), color_mode: pressureColorMode, base_color: pressureBaseColor, grid: form.elements.grid.checked, legend: form.elements.legend.checked };
 }
 
 function payload() {
@@ -159,7 +222,7 @@ function chartOptions(data, title) {
     grid: { left: mobile ? 56 : 76, right: mobile ? 24 : 45, top: p.legend ? 135 : 100, bottom: 65 },
     legend: { show: p.legend, type: 'scroll', top: 78, left: 24, right: 24, itemWidth: 22, itemHeight: 3, textStyle: { fontSize: 11 } },
     tooltip: { trigger: 'axis', renderMode: 'richText', axisPointer: { type: 'cross', label: { precision: 0 } }, formatter: (items) => items.map((item) => `${item.seriesName}: ${fmt(item.value[1])} mm · ${data.criteria[item.value[2]]}`).join('\n') },
-    xAxis: { type: 'value', name: 'Largura da folha (mm)', nameLocation: 'middle', nameGap: 38, min: p.x_min, max: p.x_max, interval: p.x_tick, axisLabel: { fontSize: 10, hideOverlap: true, formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e4e8ec' } }, axisLine: { show: true, lineStyle: { color: '#aeb8c0' } } },
+    xAxis: { type: 'value', name: 'Largura da folha (mm)', nameLocation: 'middle', nameGap: 38, min: p.x_min, max: p.x_max, interval: p.x_tick, axisLabel: { fontSize: 10, hideOverlap: true, padding: [0, 4], formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e4e8ec' } }, axisLine: { show: true, lineStyle: { color: '#aeb8c0' } } },
     yAxis: { type: 'value', name: 'Altura do perfil (mm)', nameLocation: 'middle', nameGap: 45, nameTextStyle: { fontSize: 10 }, min: p.y_min, max: p.y_max, interval: p.y_tick, axisLabel: { fontSize: 10, hideOverlap: true, formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e4e8ec' } } },
     series: (data?.curves || []).map((curve, index) => ({ name: `${fmt(curve.pressure)} Pa`, type: 'line', data: curve.points, showSymbol: false, smooth: false, clip: true, markPoint: labels[index], lineStyle: { width: p.line_width }, emphasis: { focus: 'series', lineStyle: { width: p.line_width + 1 } } })),
   };
@@ -168,6 +231,8 @@ function chartOptions(data, title) {
 async function generate(event) {
   event?.preventDefault();
   const button = $('#generateGraph'); if (button.disabled) return;
+  if ($('#graphPressureInput').value && !addPressure(false)) return;
+  if (!pressureItems.length) { pressureError('Adicione pelo menos uma pressão.'); $('#graphPressureInput').focus(); return; }
   const current = revision;
   const submitted = payload();
   button.disabled = true; $('#generateGraphTop').disabled = true; message('');
@@ -231,7 +296,7 @@ async function openSaved(id) {
     const field = $('#graphForm').elements[name];
     if (field) { if (field.type === 'checkbox') field.checked = value; else field.value = value; }
   }
-  $('#graphPressures').value = saved.parameters.pressures.join(', '); colors(saved.parameters.colors);
+  restorePressures(saved.parameters);
   dirty(); tab('generator');
   const generated = await generate();
   if (generated && saved.model !== generated.model) message('Gráfico recalculado com flecha absoluta de 30 mm. Salve para atualizar a versão gravada; os dados do perfil foram preservados.');
@@ -309,8 +374,18 @@ export async function initializeGraphs(view) {
     });
   });
   $('#graphForm').addEventListener('submit', generate);
-  $('#graphForm').addEventListener('input', dirty);
-  $('#graphPressures').addEventListener('change', () => colors());
+  $('#graphForm').addEventListener('input', (event) => { if (event.target.id !== 'graphPressureInput') dirty(); });
+  $('#graphPressureInput').addEventListener('input', () => pressureError());
+  $('#graphPressureInput').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); addPressure(); } });
+  $('#addGraphPressure').addEventListener('click', () => addPressure());
+  root.querySelectorAll('[data-pressure-palette]').forEach((button) => button.addEventListener('click', () => {
+    pressureColorMode = button.dataset.pressurePalette;
+    pressureItems.sort((a, b) => a.pressure - b.pressure);
+    updatePressurePalette(true); dirty();
+  }));
+  $('#graphBaseColor').addEventListener('input', (event) => {
+    event.stopPropagation(); pressureBaseColor = event.target.value; updatePressurePalette(true); dirty();
+  });
   $('#graphProfile').addEventListener('change', () => chooseProfile($('#graphProfile').value).catch((error) => message(error.message, true)));
   $('#profileSearch').addEventListener('input', renderCatalogue);
   $('#reloadProfiles').addEventListener('click', () => loadProfiles().catch((error) => message(error.message, true)));
@@ -333,8 +408,8 @@ export async function initializeGraphs(view) {
   });
   $('#saveGraph').addEventListener('click', () => save()); $('#copyGraph').addEventListener('click', () => save(true));
   $('#downloadGraph').addEventListener('click', download);
-  $('#newGraph').addEventListener('click', () => { $('#graphForm').reset(); openedGraph = null; snapshotSource = null; result = null; preview(null); colors(); dirty(); $('#graphStatus').textContent = 'Nenhum gráfico gerado'; chart.setOption(chartOptions(null), true); message(''); });
-  colors(); await loadProfiles();
+  $('#newGraph').addEventListener('click', () => { $('#graphForm').reset(); openedGraph = null; snapshotSource = null; result = null; preview(null); restorePressures(); dirty(); $('#graphStatus').textContent = 'Nenhum gráfico gerado'; chart.setOption(chartOptions(null), true); message(''); });
+  restorePressures(); await loadProfiles();
   new ResizeObserver(() => { if (chart && $('#profileChart').clientWidth) { chart.resize(); chart.setOption(chartOptions(result, generatedTitle), true); } }).observe($('#profileChart'));
 }
 

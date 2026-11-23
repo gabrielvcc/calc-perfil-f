@@ -32,8 +32,13 @@
       <fieldset><legend>Largura da folha (mm)</legend><div class="graph-triple"><label>Mínima<input name="x_min" type="number" value="600" min="1"></label><label>Máxima<input name="x_max" type="number" value="1500" min="1"></label><label>Marcações<input name="x_tick" type="number" value="100" min="1"></label></div></fieldset>
       <fieldset><legend>Altura do perfil (mm)</legend><div class="graph-triple"><label>Mínima<input name="y_min" type="number" value="2200" min="1"></label><label>Máxima<input name="y_max" type="number" value="5500" min="1"></label><label>Marcações<input name="y_tick" type="number" value="200" min="1"></label></div></fieldset>
       <label>Passo de cálculo (mm)<input name="sample_step" type="number" value="10" min="1" step="any"></label>
-      <label>Pressões de ensaio (Pa)<textarea id="graphPressures" rows="2">600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400</textarea></label>
-      <div id="graphColors" class="graph-colors"></div>
+      <fieldset class="pressure-editor"><legend>Pressões de ensaio (Pa)</legend>
+        <div class="pressure-add-row"><input id="graphPressureInput" type="number" min="0" max="100000" step="any" placeholder="Ex.: 1350" aria-label="Adicionar pressão de ensaio (Pa)" aria-describedby="graphPressureError"><button id="addGraphPressure" class="secondary-btn" type="button" title="Adicionar pressão" aria-label="Adicionar pressão"><i data-lucide="plus" aria-hidden="true"></i></button></div>
+        <p id="graphPressureError" class="pressure-error" role="alert" hidden></p>
+        <ul id="graphPressureTags" class="pressure-tags" aria-label="Pressões de ensaio selecionadas"></ul>
+        <div class="pressure-palette" role="group" aria-label="Paleta de cores"><button type="button" data-pressure-palette="colorful" aria-pressed="true"><i data-lucide="palette" aria-hidden="true"></i>Colorido</button><button type="button" data-pressure-palette="gradient" aria-pressed="false"><i data-lucide="blend" aria-hidden="true"></i>Degradê</button></div>
+        <label id="graphBaseColorControl" class="pressure-base-color" hidden><span>Cor-base</span><input id="graphBaseColor" type="color" value="#2176c1" aria-label="Cor-base do degradê"></label>
+      </fieldset>
       <div class="graph-appearance"><label>Linha (px)<input name="line_width" type="number" value="2" min="0.5" max="5" step="0.5"></label><label class="inline-check"><input name="grid" type="checkbox" checked>Grade</label><label class="inline-check"><input name="legend" type="checkbox" checked>Legenda</label></div>
       <button class="primary-btn" type="submit" id="generateGraph"><i data-lucide="chart-spline" aria-hidden="true"></i>Gerar gráfico</button>
     </form>
