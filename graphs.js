@@ -1,5 +1,6 @@
 import { authorizedFetch, getProfile, canUse } from './auth-client.js';
 import { pressureLabels } from './graph-labels.js';
+import { technicalChartOptions } from './graph-technical.js';
 
 const palette = ['#2176c1', '#d94b45', '#dc9c17', '#23966f', '#e9712a', '#22a9b7', '#a855c7', '#9ba720', '#4656c7', '#e55b9d', '#607d8b', '#744b38'];
 const defaultPressures = [600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400];
@@ -7,12 +8,31 @@ let root, chart, config, profiles = [], result = null, generatedTitle = '', sele
 let openedGraph = null, snapshotSource = null, editedProfile = null, image = '', revision = 0, imageRevision = 0;
 let exporting = false, generatedRevision = -1;
 let pressureItems = [], pressureColorMode = 'colorful', pressureBaseColor = '#2176c1';
+let layoutRefresh = 0;
 const $ = (selector) => root.querySelector(selector);
 const fmt = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const description = (profile) => profile?.description ?? profile?.name ?? '';
 
 function navigation() {
   root.querySelectorAll('[data-graph-app]').forEach((link) => { link.hidden = !canUse(link.dataset.graphApp); });
+}
+
+function layoutChoices() {
+  const select = $('#graphLayout'), previous = select.value || 'standard';
+  const profile = getProfile();
+  const choices = (config.layouts || [{ id: 'standard', name: 'Padrão do site' }]).filter((item) => item.id === 'standard' || profile?.admin || profile?.graph_layouts?.[item.id] === true);
+  select.replaceChildren(...choices.map((item) => new Option(item.name, item.id)));
+  select.value = choices.some((item) => item.id === previous) ? previous : 'standard';
+  if (select.value !== previous) { dirty(); message('O layout anterior não está mais liberado. Selecione um layout disponível e gere novamente.'); }
+}
+
+async function refreshLayouts() {
+  const current = ++layoutRefresh;
+  try {
+    const data = await api('config');
+    if (current !== layoutRefresh) return;
+    config.layouts = data.layouts; layoutChoices();
+  } catch (error) { message(error.message, true); }
 }
 
 async function api(path, method = 'GET', payload) {
@@ -138,7 +158,7 @@ function addPressure(focus = true) {
 function parameters() {
   const form = $('#graphForm');
   const data = Object.fromEntries(['x_min', 'x_max', 'x_tick', 'y_min', 'y_max', 'y_tick', 'sample_step', 'line_width'].map((key) => [key, Number(form.elements[key].value)]));
-  return { ...data, pressures: pressureItems.map((item) => item.pressure), colors: pressureItems.map((item) => item.color), color_mode: pressureColorMode, base_color: pressureBaseColor, grid: form.elements.grid.checked, legend: form.elements.legend.checked };
+  return { ...data, pressures: pressureItems.map((item) => item.pressure), colors: pressureItems.map((item) => item.color), color_mode: pressureColorMode, base_color: pressureBaseColor, layout: $('#graphLayout').value, grid: form.elements.grid.checked, legend: form.elements.legend.checked };
 }
 
 function payload() {
@@ -212,6 +232,7 @@ async function loadProfiles() {
 }
 
 function chartOptions(data, title) {
+  if (data?.layout?.kind === 'technical') return technicalChartOptions(data, { width: $('#profileChart').clientWidth, height: $('#profileChart').clientHeight, colors: data.parameters.colors.length ? data.parameters.colors : palette });
   const p = data?.parameters || { x_min: 600, x_max: 1500, x_tick: 100, y_min: 2200, y_max: 5500, y_tick: 200, grid: true, legend: true, colors: [] };
   const mobile = $('#profileChart').clientWidth < 550;
   const labels = data ? pressureLabels(data, { width: $('#profileChart').clientWidth - (mobile ? 80 : 121), height: $('#profileChart').clientHeight - (p.legend ? 200 : 165), fontSize: mobile ? 9 : 10 }) : [];
@@ -296,9 +317,13 @@ async function openSaved(id) {
     const field = $('#graphForm').elements[name];
     if (field) { if (field.type === 'checkbox') field.checked = value; else field.value = value; }
   }
+  const requestedLayout = saved.parameters.layout || 'standard';
+  const available = [...$('#graphLayout').options].some((option) => option.value === requestedLayout);
+  $('#graphLayout').value = available ? requestedLayout : 'standard';
   restorePressures(saved.parameters);
   dirty(); tab('generator');
   const generated = await generate();
+  if (generated && !available) message('O layout salvo não está liberado para sua conta. O gráfico foi aberto no padrão do site, sem alterar o arquivo salvo.');
   if (generated && saved.model !== generated.model) message('Gráfico recalculado com flecha absoluta de 30 mm. Salve para atualizar a versão gravada; os dados do perfil foram preservados.');
 }
 
@@ -339,10 +364,12 @@ async function download() {
   if (!result || $('#downloadGraph').disabled) return;
   const data = result, title = generatedTitle;
   const format = $('#graphExportFormat').value, page = $('#graphExportPage').value;
+  const source = { ...(snapshotSource ? { saved_id: snapshotSource } : { profile_id: $('#graphProfile').value }), parameters: data.parameters, source_hash: data.source_hash, title };
   exporting = true; $('#downloadGraph').disabled = true; $('#downloadGraph').setAttribute('aria-busy', 'true');
   try {
     const { downloadGraph } = await import('./graph-export.js');
-    await downloadGraph(data, { title, format, page, colors: data.parameters.colors.length ? data.parameters.colors : palette });
+    const authorized = await api('export', 'POST', source);
+    await downloadGraph(authorized, { title, format, page, colors: authorized.parameters.colors.length ? authorized.parameters.colors : palette });
   } catch (error) { message(error.message, true); }
   finally { exporting = false; $('#downloadGraph').disabled = generatedRevision !== revision || !result; $('#downloadGraph').removeAttribute('aria-busy'); }
 }
@@ -358,13 +385,14 @@ export async function initializeGraphs(view) {
   config = await api('config');
   config.profile_types ||= {};
   await Promise.all([stylesReady, library]);
+  layoutChoices();
   $('#newProfile').hidden = !config.can_edit_profiles;
   Object.keys(config.alloys).forEach((name) => $('#profileEditor').elements.alloy.add(new Option(name, name)));
   Object.entries(config.profile_types).forEach(([value, label]) => $('#profileEditor').elements.profile_type.add(new Option(label, value)));
   $('#graphStandards').addEventListener('click', () => $('#graphStandardsDialog').showModal());
   $('#closeGraphStandards').addEventListener('click', () => $('#graphStandardsDialog').close());
   $('#graphStandardsDialog').addEventListener('click', (event) => { if (event.target === $('#graphStandardsDialog')) $('#graphStandardsDialog').close(); });
-  window.addEventListener('calculator-permissions-changed', navigation);
+  window.addEventListener('calculator-permissions-changed', () => { navigation(); refreshLayouts(); });
   root.querySelectorAll('[data-graph-tab]').forEach((button) => {
     button.addEventListener('click', () => tab(button.dataset.graphTab));
     button.addEventListener('keydown', (event) => {
@@ -419,5 +447,6 @@ export function showGraphs() {
   requestAnimationFrame(() => chart.resize());
   $('#newProfile').hidden = !getProfile()?.admin;
   navigation();
+  layoutChoices();
   renderCatalogue();
 }

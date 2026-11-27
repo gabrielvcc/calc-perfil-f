@@ -127,7 +127,8 @@ export async function authorizedFetch(url, options = {}, appId = null) {
   if (response.status === 401 || response.status === 403) {
     const data = await response.clone().json().catch(() => ({}));
     const error = new Error(data.error || 'Você não tem permissão para esta operação.');
-    error.status = response.status;
+    error.status = response.status; error.code = data.code;
+    if (data.code === 'layout_forbidden') { await refreshAccess({ force: true }); throw error; }
     window.dispatchEvent(new CustomEvent('calculator-access-denied', { detail: { ...data, status: response.status, email: currentUser?.email } }));
     throw error;
   }
