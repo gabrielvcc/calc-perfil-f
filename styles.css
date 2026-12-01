@@ -1687,6 +1687,16 @@ a:focus-visible {
   gap: 14px 12px;
 }
 
+.frame-orientation { border: 0; margin: 16px 0 0; padding: 0; min-width: 0; }
+.frame-orientation legend { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.frame-orientation > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.frame-orientation label {
+  display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 8px;
+  border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer;
+}
+.frame-orientation label:has(:checked) { background: #eaf4fa; border-color: #82bace; color: #08688b; }
+.frame-orientation input[type="radio"] { width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: #0878a7; }
+
 .alloy-select {
   justify-content: space-between;
 }

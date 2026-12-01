@@ -76,11 +76,19 @@
           <section class="tool-panel" id="frameSection">
             <h2><span class="section-number">02</span>Esquadria</h2>
             <div class="input-grid">
-              <label for="frameWidthInput">Largura total (mm)<input id="frameWidthInput" type="number" min="0" step="any" placeholder="Ex.: 2400"></label>
-              <label for="frameHeightInput">Altura do perfil (mm)<input id="frameHeightInput" type="number" min="0" step="any" placeholder="Ex.: 2100"></label>
+              <label for="frameWidthInput"><span id="frameWidthLabel">Largura total (mm)</span><input id="frameWidthInput" type="number" min="0" step="any" placeholder="Ex.: 2400"></label>
+              <label for="frameHeightInput"><span id="frameHeightLabel">Altura do perfil (mm)</span><input id="frameHeightInput" type="number" min="0" step="any" placeholder="Ex.: 2100"></label>
               <label for="frameLeavesInput">Quantidade de folhas<input id="frameLeavesInput" type="number" min="1" step="1" placeholder="Ex.: 2"></label>
               <label>Liga do alumínio<button class="alloy-select" type="button" data-dialog="alloyDialog"><strong data-alloy-label>6060-T5</strong><i data-lucide="chevron-down" aria-hidden="true"></i></button></label>
             </div>
+            <fieldset class="frame-orientation" aria-describedby="frameModelNote">
+              <legend>Tipo de perfil</legend>
+              <div>
+                <label><input type="radio" name="frameOrientation" value="vertical" checked>Perfil vertical</label>
+                <label><input type="radio" name="frameOrientation" value="horizontal">Perfil horizontal</label>
+              </div>
+            </fieldset>
+            <p class="optional-glass-note" id="frameModelNote">Perfil biapoiado. O cálculo considera apenas o vento, sem incluir o peso do vidro.</p>
           </section>
 
           <section class="tool-panel optional-glass-card" id="glassSection">

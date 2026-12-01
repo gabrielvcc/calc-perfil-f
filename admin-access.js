@@ -20,21 +20,22 @@ export function initializeAdmin() {
 
   function layoutAvailability() {
     const enabled = form.querySelector('[name="grantApp"][value="graphics"]').checked;
-    form.querySelectorAll('[name="grantGraphLayout"]').forEach((input) => { input.disabled = !enabled; if (!enabled) input.checked = false; });
+    form.querySelectorAll('[name="grantGraphLayout"], #grantGraphMemory').forEach((input) => { input.disabled = !enabled; if (!enabled) input.checked = false; });
   }
 
-  function editGrant(email, active, apps, layouts) {
+  function editGrant(email, active, apps, layouts, memory) {
     form.querySelector('#grantEmail').value = email;
     form.querySelector('#grantActive').checked = active;
     form.querySelectorAll('[name="grantApp"]').forEach((input) => { input.checked = apps?.[input.value] === true; });
     form.querySelectorAll('[name="grantGraphLayout"]').forEach((input) => { input.checked = layouts?.[input.value] === true; });
+    form.querySelector('#grantGraphMemory').checked = memory === true;
     layoutAvailability();
     form.querySelector('#grantEmail').focus();
   }
 
-  async function save(email, active, apps, graph_layouts) {
+  async function save(email, active, apps, graph_layouts, graph_memory) {
     const response = await authorizedFetch('/auth/access', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, active, apps, graph_layouts }),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, active, apps, graph_layouts, graph_memory }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Não foi possível salvar o acesso.');
@@ -58,16 +59,16 @@ export function initializeAdmin() {
         row.insertCell().textContent = entry.email;
         row.insertCell().textContent = entry.active ? 'Ativo' : 'Desativado';
         row.insertCell().textContent = Object.keys(appLabels).filter((key) => entry.apps?.[key] === true).map((key) => appLabels[key]).join(', ') || 'Nenhuma';
-        row.insertCell().textContent = entry.apps?.graphics ? (entry.graph_layouts?.geniall === true ? 'Padrão, Geniall' : 'Padrão') : '—';
+        row.insertCell().textContent = entry.apps?.graphics ? ['Padrão', entry.graph_layouts?.geniall && 'Geniall', entry.graph_memory && 'Memória'].filter(Boolean).join(', ') : '—';
         const actions = row.insertCell();
         const edit = document.createElement('button');
         edit.type = 'button'; edit.className = 'secondary-btn'; edit.textContent = 'Editar';
-        edit.addEventListener('click', () => editGrant(entry.email, entry.active, entry.apps, entry.graph_layouts));
+        edit.addEventListener('click', () => editGrant(entry.email, entry.active, entry.apps, entry.graph_layouts, entry.graph_memory));
         const toggle = document.createElement('button');
         toggle.type = 'button'; toggle.className = 'secondary-btn'; toggle.textContent = entry.active ? 'Desativar' : 'Ativar';
         toggle.addEventListener('click', async () => {
           toggle.disabled = true;
-          try { await save(entry.email, !entry.active, entry.apps || {}, entry.graph_layouts || {}); await load(); notify('Permissão atualizada.'); }
+          try { await save(entry.email, !entry.active, entry.apps || {}, entry.graph_layouts || {}, entry.graph_memory === true); await load(); notify('Permissão atualizada.'); }
           catch (error) { notify(error.message, true); }
           finally { toggle.disabled = false; }
         });
@@ -116,7 +117,7 @@ export function initializeAdmin() {
         icon.dataset.lucide = 'user-plus';
         icon.setAttribute('aria-hidden', 'true');
         configure.append(icon, 'Configurar acesso');
-        configure.addEventListener('click', () => { const grant = grants.find((item) => item.email === entry.email); editGrant(entry.email, true, grant?.apps, grant?.graph_layouts); });
+        configure.addEventListener('click', () => { const grant = grants.find((item) => item.email === entry.email); editGrant(entry.email, true, grant?.apps, grant?.graph_layouts, grant?.graph_memory); });
         row.insertCell().append(configure);
       });
       window.lucide?.createIcons();
@@ -134,7 +135,7 @@ export function initializeAdmin() {
     const apps = Object.fromEntries([...form.querySelectorAll('[name="grantApp"]')].map((input) => [input.value, input.checked]));
     const layouts = Object.fromEntries([...form.querySelectorAll('[name="grantGraphLayout"]')].map((input) => [input.value, !input.disabled && input.checked]));
     try {
-      await save(form.querySelector('#grantEmail').value.trim(), form.querySelector('#grantActive').checked, apps, layouts);
+      await save(form.querySelector('#grantEmail').value.trim(), form.querySelector('#grantActive').checked, apps, layouts, form.querySelector('#grantGraphMemory').checked);
       await load(); notify('Permissão salva.');
     } catch (error) { notify(error.message, true); }
     finally { button.disabled = false; }

@@ -4,7 +4,7 @@ import { initializeAccountMenus, updateAccountMenus, closeAccountMenus } from '.
 const mount = document.querySelector('#app');
 const apps = {
   complete: { path: '/calculo-completo/', title: 'Cálculo completo', note: 'Perfis e pressão de vento', icon: 'layout-dashboard' },
-  profiles: { path: '/resistencia-perfis/', title: 'Resistência de perfis', note: 'Wx e Jx', icon: 'columns-2' },
+  profiles: { path: '/resistencia-perfis/', title: 'Resistência de perfis', note: 'Verticais e horizontais', icon: 'columns-2' },
   glass: { path: '/espessura-vidro/', title: 'Espessura de vidro', note: 'NBR 7199', icon: 'panels-top-left' },
   wind: { path: '/pressao-vento/', title: 'Pressão de vento', note: 'NBR 6123 e NBR 10821', icon: 'wind' },
 };

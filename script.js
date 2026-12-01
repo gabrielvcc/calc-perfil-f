@@ -31,7 +31,7 @@ const factorDialogState = {};
 const appTitle = 'Resistência de Perfis de Alumínio · Pressão de Vento · Espessura Mínima de Vidro';
 const toolDefinitions = {
   complete: { path: '/calculo-completo/', title: 'Cálculo completo', detail: 'Resistência de Perfis de Alumínio + Pressão de Vento + Espessura Mínima de Vidro', scope: '', method: 'tabled' },
-  profiles: { path: '/resistencia-perfis/', title: 'Resistência de perfis', scope: 'Wx e Jx', method: 'manual' },
+  profiles: { path: '/resistencia-perfis/', title: 'Resistência de perfis', scope: 'Perfis verticais e horizontais', method: 'manual' },
   glass: { path: '/espessura-vidro/', title: 'Espessura de vidro mínima', scope: 'NBR 7199', method: 'manual' },
   wind: { path: '/pressao-vento/', title: 'Pressão de vento', scope: 'Pressão de ensaio', method: 'tabled' },
 };
@@ -66,6 +66,10 @@ function updateRoute() {
   history.replaceState({ ...history.state, calculatorMethod: activeMethod }, '', url);
 }
 
+function frameOrientation() {
+  return document.querySelector('input[name="frameOrientation"]:checked').value;
+}
+
 function updateGlassLayout() {
   const standalone = activeTool === 'glass';
   const section = document.querySelector('#glassSection');
@@ -76,6 +80,15 @@ function updateGlassLayout() {
   document.querySelector('#includeGlassControl').hidden = activeTool !== 'complete';
   document.querySelector('#sameGlassControl').hidden = activeTool !== 'complete';
   updateSameGlassDimensions({ checked: activeTool === 'complete' && document.querySelector('#sameGlassInput').checked }, section, frameSelectors);
+  const horizontal = frameOrientation() === 'horizontal';
+  const copyForGlass = activeTool === 'complete' && section.classList.contains('is-active') && document.querySelector('#sameGlassInput').checked;
+  for (const selector of [frameSelectors.altura, frameSelectors.folhas]) {
+    const field = document.querySelector(selector);
+    field.disabled = horizontal && !copyForGlass;
+    field.closest('label').hidden = field.disabled;
+  }
+  document.querySelector('#frameWidthLabel').textContent = horizontal ? 'Vão entre apoios (mm)' : 'Largura total (mm)';
+  document.querySelector('#frameHeightLabel').textContent = horizontal ? 'Altura para o vidro (mm)' : 'Altura do perfil (mm)';
 }
 
 function selectTool(tool) {
@@ -527,22 +540,25 @@ function addFrameData(requestData, selectors = frameSelectors) {
   const quantidadefol = getValue(selectors.folhas);
   const alturafol = getValue(selectors.altura);
 
-  const needsFrame = activeTool === 'profiles' || (activeTool === 'complete' && [larguratotal, quantidadefol, alturafol].some(Boolean));
+  const orientacao = frameOrientation();
+  const vertical = orientacao === 'vertical';
+  const needsFrame = activeTool === 'profiles' || (activeTool === 'complete' && (vertical ? [larguratotal, quantidadefol, alturafol].some(Boolean) : Boolean(larguratotal)));
   if (needsFrame) {
-    const fields = [[selectors.largura, larguratotal, 'largura'], [selectors.altura, alturafol, 'altura'], [selectors.folhas, quantidadefol, 'quantidade de folhas']];
+    const fields = [[selectors.largura, larguratotal, 'largura']];
+    if (vertical) fields.push([selectors.altura, alturafol, 'altura'], [selectors.folhas, quantidadefol, 'quantidade de folhas']);
     for (const [selector, value, label] of fields) {
       if (!value || !Number.isFinite(Number(value)) || Number(value) <= 0) {
         reportError(`Informe uma ${label} válida para a esquadria.`, selector);
         return false;
       }
     }
-    if (!Number.isInteger(Number(quantidadefol))) {
+    if (vertical && !Number.isInteger(Number(quantidadefol))) {
       reportError('A quantidade de folhas deve ser um número inteiro.', selectors.folhas);
       return false;
     }
     requestData.larguratotal = larguratotal;
-    requestData.quantidadefol = quantidadefol;
-    requestData.alturafol = alturafol;
+    requestData.orientacao_perfil = orientacao;
+    if (vertical) Object.assign(requestData, {quantidadefol, alturafol});
     requestData.liga = selectedAlloy;
   }
 
@@ -589,7 +605,7 @@ function getFrameGlassDimensions(selectors) {
   const leaves = Number(getValue(selectors.folhas).replace(',', '.'));
   const height = Number(getValue(selectors.altura).replace(',', '.'));
 
-  if (![totalWidth, leaves, height].every(Number.isFinite) || totalWidth <= 0 || leaves <= 0 || height <= 0) {
+  if (![totalWidth, leaves, height].every(Number.isFinite) || !Number.isInteger(leaves) || totalWidth <= 0 || leaves <= 0 || height <= 0) {
     return null;
   }
 
@@ -669,7 +685,8 @@ async function requestCalculation(url, payload) {
   if (!response.ok || !data) throw new Error(data?.error || 'Não foi possível calcular. Tente novamente.');
   if (!Number.isFinite(data.pressao_ensaio)) throw new Error('O servidor não retornou uma pressão válida.');
   if (payload.calcular_vidro && !data.vidro) throw new Error('O servidor não retornou o cálculo de vidro. Confira as medidas informadas.');
-  if (payload.larguratotal && (!Number.isFinite(data.wx) || !Number.isFinite(data.jx))) {
+  const axis = payload.orientacao_perfil === 'horizontal' ? 'y' : 'x';
+  if (payload.larguratotal && (!Number.isFinite(data[`w${axis}`]) || !Number.isFinite(data[`j${axis}`]))) {
     throw new Error('O servidor não retornou o cálculo do perfil. Confira as medidas e a liga.');
   }
   return data;
@@ -683,9 +700,11 @@ function renderResults(response = null) {
   const glass = response?.vidro;
   lastNbrCalculation = response?.cp ? response : null;
   lastGlassCalculation = glass || null;
+  const axis = Number.isFinite(response?.wx) ? 'x' : Number.isFinite(response?.wy) ? 'y' : frameOrientation() === 'horizontal' ? 'y' : 'x';
+  const w = response?.[`w${axis}`], j = response?.[`j${axis}`];
   const frameHtml = frameVisible ? `
-    <div class="result-highlight"><dt>Wx necessário</dt><dd><span>${Number.isFinite(response?.wx) ? Math.ceil(response.wx).toLocaleString('pt-BR') : '--'}</span><small>mm³</small></dd></div>
-    <div class="result-highlight"><dt>Jx necessário</dt><dd><span>${Number.isFinite(response?.jx) ? Number.parseInt(response.jx, 10).toLocaleString('pt-BR') : '--'}</span><small>mm⁴</small></dd></div>
+    <div class="result-highlight"><dt>W${axis} necessário</dt><dd><span>${Number.isFinite(w) ? Math.ceil(w).toLocaleString('pt-BR') : '--'}</span><small>mm³</small></dd></div>
+    <div class="result-highlight"><dt>J${axis} necessário</dt><dd><span>${Number.isFinite(j) ? (axis === 'y' ? Math.ceil(j) : Math.trunc(j)).toLocaleString('pt-BR') : '--'}</span><small>mm⁴</small></dd></div>
   ` : '';
   const glassHtml = glassVisible ? `
     <div class="result-with-action ${activeTool === 'glass' ? 'result-highlight' : ''}">
@@ -1228,6 +1247,7 @@ document.querySelectorAll('#calculatorForm input:not([readonly])').forEach((inpu
     clearError();
     updateGlassLayout();
     invalidateResults(Boolean(input.closest('.pressure-method-panel')));
+    if (input.name === 'frameOrientation' && !lastCalculation) renderResults();
   });
 });
 document.querySelectorAll('#nbrBuildingWidthInput, #nbrBuildingLengthInput, #nbrBuildingHeightInput').forEach((input) => {

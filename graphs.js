@@ -1,5 +1,7 @@
 import { authorizedFetch, getProfile, canUse } from './auth-client.js';
 import { pressureLabels } from './graph-labels.js';
+import { setupMemory } from './graph-memory.js';
+import { isTransom, sectionProperties, plotData, finishChart } from './graph-model.js';
 import { technicalChartOptions } from './graph-technical.js';
 
 const palette = ['#2176c1', '#d94b45', '#dc9c17', '#23966f', '#e9712a', '#22a9b7', '#a855c7', '#9ba720', '#4656c7', '#e55b9d', '#607d8b', '#744b38'];
@@ -8,7 +10,8 @@ let root, chart, config, profiles = [], result = null, generatedTitle = '', sele
 let openedGraph = null, snapshotSource = null, editedProfile = null, image = '', revision = 0, imageRevision = 0;
 let exporting = false, generatedRevision = -1;
 let pressureItems = [], pressureColorMode = 'colorful', pressureBaseColor = '#2176c1';
-let layoutRefresh = 0;
+let layoutRefresh = 0, memory;
+const yTicks = new Map();
 const $ = (selector) => root.querySelector(selector);
 const fmt = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const description = (profile) => profile?.description ?? profile?.name ?? '';
@@ -73,6 +76,7 @@ function tab(name) {
 
 function dirty() {
   revision += 1;
+  memory?.set(null);
   if (result) $('#graphStatus').textContent = 'Parâmetros alterados · gere novamente';
   for (const id of ['saveGraph', 'copyGraph', 'downloadGraph']) $(`#${id}`).disabled = true;
 }
@@ -155,9 +159,29 @@ function addPressure(focus = true) {
   return true;
 }
 
+function updateAxes() {
+  const horizontal = isTransom(selectedProfile);
+  const auto = $('#graphForm').elements.auto_span.checked;
+  $('#autoSpanControl').hidden = !selectedProfile;
+  $('#graphXAxis legend').textContent = horizontal ? 'Largura (mm)' : 'Largura da folha (mm)';
+  $('#graphYAxis legend').textContent = horizontal ? 'Pressão de ensaio (Pa)' : 'Altura do perfil (mm)';
+  for (const axis of ['x', 'y']) {
+    const ticksOnly = auto || (axis === 'y' && horizontal);
+    for (const key of ['min', 'max']) $('#graphForm').elements[axis + '_' + key].closest('label').hidden = ticksOnly;
+    $('#graphForm').elements[axis + '_tick'].closest('.graph-triple').classList.toggle('ticks-only', ticksOnly);
+  }
+  $('#graphStep').hidden = horizontal;
+}
+
 function parameters() {
   const form = $('#graphForm');
-  const data = Object.fromEntries(['x_min', 'x_max', 'x_tick', 'y_min', 'y_max', 'y_tick', 'sample_step', 'line_width'].map((key) => [key, Number(form.elements[key].value)]));
+  const horizontal = isTransom(selectedProfile), auto = form.elements.auto_span.checked;
+  const keys = ['line_width', 'x_tick', 'y_tick'];
+  if (!auto) keys.push('x_min', 'x_max');
+  if (!horizontal && !auto) keys.push('y_min', 'y_max');
+  if (!horizontal) keys.push('sample_step');
+  const data = Object.fromEntries(keys.map((key) => [key, Number(form.elements[key].value)]));
+  data.auto_span = auto;
   return { ...data, pressures: pressureItems.map((item) => item.pressure), colors: pressureItems.map((item) => item.color), color_mode: pressureColorMode, base_color: pressureBaseColor, layout: $('#graphLayout').value, grid: form.elements.grid.checked, legend: form.elements.legend.checked };
 }
 
@@ -167,7 +191,19 @@ function payload() {
 }
 
 function preview(profile) {
+  const field = $('#graphForm').elements.y_tick;
+  if (selectedProfile) yTicks.set(isTransom(selectedProfile), field.value);
   selectedProfile = profile;
+  field.value = yTicks.get(isTransom(profile)) ?? field.defaultValue;
+  $('#graphForm').elements.auto_span.checked = isTransom(profile);
+  updateAxes();
+  memory?.set(null);
+  result = null; generatedRevision = -1; generatedTitle = '';
+  $('#spanResults').hidden = true;
+  $('#graphStatus').textContent = 'Nenhum gráfico gerado';
+  $('#graphModel').textContent = '';
+  $('#profileChart').setAttribute('aria-label', 'Nenhum gráfico gerado');
+  chart?.setOption(chartOptions(null), true);
   $('#graphProfileInfo').hidden = !profile;
   $('#graphProfileProperties').replaceChildren();
   $('#graphProfileDescription').textContent = description(profile);
@@ -179,19 +215,21 @@ function preview(profile) {
   if (profile?.image) $('#graphProfileImage').src = profile.image;
   else $('#graphProfileImage').removeAttribute('src');
   if (!profile) return;
-  for (const [label, value, unit] of [['Jx', profile.jx, 'mm⁴'], ['Wx', profile.wx, 'mm³'], ['Peso', profile.weight, 'kg/m'], ['Área', profile.area, 'mm²']]) {
+  const { j, w, inertia, modulus } = sectionProperties(profile);
+  if (isTransom(profile) && (inertia == null || modulus == null)) $('#graphModel').textContent = 'Travessa sem Jy ou Wy: o administrador precisa completar o cadastro do eixo Y.';
+  for (const [label, value, unit] of [[j, inertia, 'mm⁴'], [w, modulus, 'mm³'], ['Peso', profile.weight, 'kg/m'], ['Área', profile.area, 'mm²']]) {
     const row = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = label; dd.textContent = `${fmt(value)} ${unit}`; row.append(dt, dd); $('#graphProfileProperties').append(row);
   }
 }
 
 async function chooseProfile(id) {
-  const current = ++revision;
-  snapshotSource = null;
-  if (!id) { preview(null); dirty(); return; }
+  snapshotSource = null; openedGraph = null; dirty();
+  preview(null);
+  if (!id) return;
   const profile = await api(`profiles/${id}`);
-  if (current !== revision) return;
-  preview(profile); dirty();
+  if (snapshotSource || id !== $('#graphProfile').value) return;
+  preview(profile);
 }
 
 function renderCatalogue() {
@@ -205,7 +243,8 @@ function renderCatalogue() {
     const classification = row.insertCell(), line = document.createElement('strong'), manufacturer = document.createElement('small');
     line.textContent = profile.line || '—'; manufacturer.textContent = profile.manufacturer || ''; classification.append(line, manufacturer);
     row.insertCell().textContent = config.profile_types[profile.profile_type] || '—';
-    for (const value of [profile.alloy, fmt(profile.jx), fmt(profile.wx), fmt(profile.weight), fmt(profile.area)]) row.insertCell().textContent = value;
+    const { j, w, inertia, modulus } = sectionProperties(profile);
+    for (const value of [profile.alloy, `${j}: ${fmt(inertia)}`, `${w}: ${fmt(modulus)}`, fmt(profile.weight), fmt(profile.area)]) row.insertCell().textContent = value;
     const actions = row.insertCell();
     actions.append(action('Usar', 'mouse-pointer-2', async () => { $('#graphProfile').value = profile.id; await chooseProfile(profile.id); tab('generator'); }));
     if (getProfile()?.admin) {
@@ -232,21 +271,37 @@ async function loadProfiles() {
 }
 
 function chartOptions(data, title) {
+  data = plotData(data);
+  const { j, w, inertia, modulus } = sectionProperties(data?.profile);
+  const horizontal = isTransom(data?.profile || selectedProfile);
   if (data?.layout?.kind === 'technical') return technicalChartOptions(data, { width: $('#profileChart').clientWidth, height: $('#profileChart').clientHeight, colors: data.parameters.colors.length ? data.parameters.colors : palette });
-  const p = data?.parameters || { x_min: 600, x_max: 1500, x_tick: 100, y_min: 2200, y_max: 5500, y_tick: 200, grid: true, legend: true, colors: [] };
+  const p = data?.parameters || { x_min: 600, x_max: 1500, x_tick: 100, y_min: horizontal ? 0 : 2200, y_max: horizontal ? 2500 : 5500, y_tick: 200, grid: true, legend: true, colors: [] };
   const mobile = $('#profileChart').clientWidth < 550;
   const labels = data ? pressureLabels(data, { width: $('#profileChart').clientWidth - (mobile ? 80 : 121), height: $('#profileChart').clientHeight - (p.legend ? 200 : 165), fontSize: mobile ? 9 : 10 }) : [];
-  return {
+  return finishChart({
     animation: false, backgroundColor: '#ffffff', color: p.colors.length ? p.colors : palette,
     textStyle: { fontFamily: 'Poppins, sans-serif', color: '#47535c' },
-    title: { text: title || 'Limites de utilização', subtext: data ? `${data.profile.code} · ${data.profile.alloy} · Jx ${fmt(data.profile.jx)} mm⁴ · Wx ${fmt(data.profile.wx)} mm³` : '', left: 'center', top: 14, textStyle: { fontSize: mobile ? 15 : 18, width: Math.max(160, $('#profileChart').clientWidth - 40), overflow: 'truncate' }, subtextStyle: { fontSize: mobile ? 9 : 11, width: Math.max(200, $('#profileChart').clientWidth - 40), overflow: 'break' } },
+    title: { text: title || 'Limites de utilização', subtext: data ? `${data.profile.code} · ${data.profile.alloy} · ${j} ${fmt(inertia)} mm⁴ · ${w} ${fmt(modulus)} mm³` : '', left: 'center', top: 14, textStyle: { fontSize: mobile ? 15 : 18, width: Math.max(160, $('#profileChart').clientWidth - 40), overflow: 'truncate' }, subtextStyle: { fontSize: mobile ? 9 : 11, width: Math.max(200, $('#profileChart').clientWidth - 40), overflow: 'break' } },
     grid: { left: mobile ? 56 : 76, right: mobile ? 24 : 45, top: p.legend ? 135 : 100, bottom: 65 },
     legend: { show: p.legend, type: 'scroll', top: 78, left: 24, right: 24, itemWidth: 22, itemHeight: 3, textStyle: { fontSize: 11 } },
     tooltip: { trigger: 'axis', renderMode: 'richText', axisPointer: { type: 'cross', label: { precision: 0 } }, formatter: (items) => items.map((item) => `${item.seriesName}: ${fmt(item.value[1])} mm · ${data.criteria[item.value[2]]}`).join('\n') },
-    xAxis: { type: 'value', name: 'Largura da folha (mm)', nameLocation: 'middle', nameGap: 38, min: p.x_min, max: p.x_max, interval: p.x_tick, axisLabel: { fontSize: 10, hideOverlap: true, padding: [0, 4], formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e4e8ec' } }, axisLine: { show: true, lineStyle: { color: '#aeb8c0' } } },
-    yAxis: { type: 'value', name: 'Altura do perfil (mm)', nameLocation: 'middle', nameGap: 45, nameTextStyle: { fontSize: 10 }, min: p.y_min, max: p.y_max, interval: p.y_tick, axisLabel: { fontSize: 10, hideOverlap: true, formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e4e8ec' } } },
+    xAxis: { type: 'value', name: horizontal ? 'Largura (mm)' : 'Largura da folha (mm)', nameLocation: 'middle', nameGap: 38, min: p.x_min, max: p.x_max, interval: p.x_tick, axisLabel: { fontSize: 10, hideOverlap: true, padding: [0, 4], formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e4e8ec' } }, axisLine: { show: true, lineStyle: { color: '#aeb8c0' } } },
+    yAxis: { type: 'value', name: horizontal ? 'Pressão de ensaio (Pa)' : 'Altura do perfil (mm)', nameLocation: 'middle', nameGap: 45, nameTextStyle: { fontSize: 10 }, min: p.y_min, max: p.y_max, interval: p.y_tick, axisLabel: { fontSize: 10, hideOverlap: true, formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e4e8ec' } } },
     series: (data?.curves || []).map((curve, index) => ({ name: `${fmt(curve.pressure)} Pa`, type: 'line', data: curve.points, showSymbol: false, smooth: false, clip: true, markPoint: labels[index], lineStyle: { width: p.line_width }, emphasis: { focus: 'series', lineStyle: { width: p.line_width + 1 } } })),
-  };
+  }, data);
+}
+
+function showSpanResults(data) {
+  const table = $('#spanResults');
+  table.hidden = !isTransom(data.profile);
+  const body = table.querySelector('tbody');
+  body.replaceChildren();
+  if (table.hidden) return;
+  for (const curve of data.curves) {
+    const [span, pressure, criterion] = curve.points[0];
+    const row = body.insertRow();
+    for (const value of [fmt(pressure), fmt(Math.floor(span * 100) / 100), data.criteria[criterion]]) row.insertCell().textContent = value;
+  }
 }
 
 async function generate(event) {
@@ -254,19 +309,26 @@ async function generate(event) {
   const button = $('#generateGraph'); if (button.disabled) return;
   if ($('#graphPressureInput').value && !addPressure(false)) return;
   if (!pressureItems.length) { pressureError('Adicione pelo menos uma pressão.'); $('#graphPressureInput').focus(); return; }
+  if (!selectedProfile) { message('Selecione um perfil do catálogo.', true); return; }
   const current = revision;
   const submitted = payload();
   button.disabled = true; $('#generateGraphTop').disabled = true; message('');
   try {
     const data = await api('generate', 'POST', submitted);
+    if (current !== revision || root.hidden) return;
+    const horizontal = isTransom(data.profile);
+    if (horizontal && (!data.axes || !Array.isArray(data.envelope))) throw new Error('O servidor ainda não possui o modelo de cálculo de travessas.');
     result = data; generatedRevision = current; generatedTitle = submitted.title;
     chart.setOption(chartOptions(data, generatedTitle), true);
-    $('#graphStatus').textContent = `${data.curves.length} curvas · ${data.curves[0].points.length} pontos por curva`;
-    $('#graphModel').textContent = `${snapshotSource ? 'Versão salva · ' : ''}${data.profile.code} · ${data.criteria.join(' + ')} · E ${fmt(data.profile.melast)} MPa · LRT ${fmt(data.profile.lrt)} MPa`;
-    $('#profileChart').setAttribute('aria-label', `${generatedTitle}. ${data.curves.length} curvas de pressão. Larguras de ${data.parameters.x_min} a ${data.parameters.x_max} mm.`);
+    showSpanResults(data);
+    memory.set(data);
+    $('#graphStatus').textContent = horizontal ? 'Vão máximo por pressão de ensaio' : `${data.curves.length} curvas · ${data.curves[0].points.length} pontos por curva`;
+    $('#graphModel').textContent = `${snapshotSource ? 'Versão salva · ' : ''}${data.profile.code} · ${horizontal ? 'Travessa biapoiada · somente vento · ' : ''}${data.criteria.join(' + ')} · E ${fmt(data.profile.melast)} MPa · LRT ${fmt(data.profile.lrt)} MPa`;
+    $('#profileChart').setAttribute('aria-label', horizontal ? `${data.profile.code}: pressão de ensaio por largura. Valores na tabela de vãos máximos.` : `${generatedTitle}. ${data.curves.length} curvas de pressão. Larguras de ${(data.axes || data.parameters).x_min} a ${(data.axes || data.parameters).x_max} mm.`);
     for (const id of ['saveGraph', 'copyGraph', 'downloadGraph']) $(`#${id}`).disabled = current !== revision || (id === 'downloadGraph' && exporting);
-    if (current !== revision) $('#graphStatus').textContent = 'Parâmetros alterados · gere novamente';
-    if (!data.curves.some((curve) => curve.points[0][1] >= data.parameters.y_min && curve.points.at(-1)[1] <= data.parameters.y_max)) message('As curvas estão fora da faixa de altura exibida. Ajuste os limites do eixo.');
+    if (horizontal && !data.curves.some(({ points }) => points[0][0] >= data.axes.x_min && points[0][0] <= data.axes.x_max)) message('Os vãos máximos estão fora da faixa exibida. Consulte a tabela ou ative a escala automática do vão.');
+    const axes = data.axes || data.parameters;
+    if (!horizontal && !data.curves.some((curve) => curve.points[0][1] >= axes.y_min && curve.points.at(-1)[1] <= axes.y_max)) message('As curvas estão fora da faixa de altura exibida. Ajuste os limites do eixo.');
     return data;
   } catch (error) { message(error.message, true); }
   finally { button.disabled = false; $('#generateGraphTop').disabled = false; }
@@ -313,6 +375,8 @@ async function openSaved(id) {
   if (![...select.options].some((option) => option.value === saved.profile_id)) select.add(new Option(`${saved.profile_snapshot.code} · salvo`, saved.profile_id));
   select.value = saved.profile_id; preview(saved.profile_snapshot);
   $('#graphTitle').value = saved.title;
+  $('#graphForm').elements.y_tick.value = saved.parameters.y_tick ?? 200;
+  $('#graphForm').elements.x_tick.value = saved.parameters.x_tick ?? 100;
   for (const [name, value] of Object.entries(saved.parameters)) {
     const field = $('#graphForm').elements[name];
     if (field) { if (field.type === 'checkbox') field.checked = value; else field.value = value; }
@@ -320,11 +384,21 @@ async function openSaved(id) {
   const requestedLayout = saved.parameters.layout || 'standard';
   const available = [...$('#graphLayout').options].some((option) => option.value === requestedLayout);
   $('#graphLayout').value = available ? requestedLayout : 'standard';
-  restorePressures(saved.parameters);
+  updateAxes(); restorePressures(saved.parameters);
   dirty(); tab('generator');
   const generated = await generate();
   if (generated && !available) message('O layout salvo não está liberado para sua conta. O gráfico foi aberto no padrão do site, sem alterar o arquivo salvo.');
   if (generated && saved.model !== generated.model) message('Gráfico recalculado com flecha absoluta de 30 mm. Salve para atualizar a versão gravada; os dados do perfil foram preservados.');
+}
+
+function updateEditorAxis() {
+  const fields = $('#profileEditor').elements;
+  const { j, w } = sectionProperties({ profile_type: fields.profile_type.value });
+  for (const key of ['jx', 'wx', 'jy', 'wy']) {
+    const field = fields[key];
+    field.disabled = key !== j.toLowerCase() && key !== w.toLowerCase();
+    field.closest('label').hidden = field.disabled;
+  }
 }
 
 function alloyInfo() {
@@ -345,7 +419,7 @@ async function editProfile(id = null) {
   if (profile) for (const [name, value] of Object.entries(profile)) { if ($('#profileEditor').elements[name]) $('#profileEditor').elements[name].value = value ?? ''; }
   if (profile) $('#profileEditor').elements.description.value = description(profile);
   $('#profileEditorTitle').textContent = id ? 'Editar perfil' : 'Cadastrar perfil';
-  $('#profileEditorError').hidden = true; imagePreview(profile?.image); alloyInfo(); $('#profileEditorDialog').showModal();
+  $('#profileEditorError').hidden = true; imagePreview(profile?.image); alloyInfo(); updateEditorAxis(); $('#profileEditorDialog').showModal();
 }
 
 async function saveProfile(event) {
@@ -376,6 +450,10 @@ async function download() {
 
 export async function initializeGraphs(view) {
   root = view;
+  memory = setupMemory($('#graphMemory'), getProfile, (data, query) => api('memory', 'POST', {
+    ...(snapshotSource ? { saved_id: snapshotSource } : { profile_id: $('#graphProfile').value }),
+    parameters: data.parameters, source_hash: data.source_hash, query,
+  }));
   const stylesheet = document.createElement('link'); stylesheet.rel = 'stylesheet'; stylesheet.href = new URL('./graphs.css', import.meta.url);
   const stylesReady = new Promise((resolve, reject) => { stylesheet.onload = resolve; stylesheet.onerror = () => reject(new Error('Não foi possível carregar o estilo.')); }); document.head.append(stylesheet);
   const library = new Promise((resolve, reject) => {
@@ -392,7 +470,7 @@ export async function initializeGraphs(view) {
   $('#graphStandards').addEventListener('click', () => $('#graphStandardsDialog').showModal());
   $('#closeGraphStandards').addEventListener('click', () => $('#graphStandardsDialog').close());
   $('#graphStandardsDialog').addEventListener('click', (event) => { if (event.target === $('#graphStandardsDialog')) $('#graphStandardsDialog').close(); });
-  window.addEventListener('calculator-permissions-changed', () => { navigation(); refreshLayouts(); });
+  window.addEventListener('calculator-permissions-changed', () => { navigation(); memory.set(generatedRevision === revision ? result : null); refreshLayouts(); });
   root.querySelectorAll('[data-graph-tab]').forEach((button) => {
     button.addEventListener('click', () => tab(button.dataset.graphTab));
     button.addEventListener('keydown', (event) => {
@@ -402,6 +480,7 @@ export async function initializeGraphs(view) {
     });
   });
   $('#graphForm').addEventListener('submit', generate);
+  $('#graphForm').elements.auto_span.addEventListener('change', updateAxes);
   $('#graphForm').addEventListener('input', (event) => { if (event.target.id !== 'graphPressureInput') dirty(); });
   $('#graphPressureInput').addEventListener('input', () => pressureError());
   $('#graphPressureInput').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); addPressure(); } });
@@ -424,6 +503,7 @@ export async function initializeGraphs(view) {
   $('#profileEditorDialog').addEventListener('close', () => { imageRevision += 1; });
   $('#profileEditor').addEventListener('submit', saveProfile);
   $('#profileEditor').elements.alloy.addEventListener('change', alloyInfo);
+  $('#profileEditor').elements.profile_type.addEventListener('change', updateEditorAxis);
   $('#removeProfileImage').addEventListener('click', () => { imageRevision += 1; $('#profileImageFile').value = ''; imagePreview(''); });
   $('#profileImageFile').addEventListener('change', async () => {
     const file = $('#profileImageFile').files[0], current = ++imageRevision;
@@ -436,7 +516,7 @@ export async function initializeGraphs(view) {
   });
   $('#saveGraph').addEventListener('click', () => save()); $('#copyGraph').addEventListener('click', () => save(true));
   $('#downloadGraph').addEventListener('click', download);
-  $('#newGraph').addEventListener('click', () => { $('#graphForm').reset(); openedGraph = null; snapshotSource = null; result = null; preview(null); restorePressures(); dirty(); $('#graphStatus').textContent = 'Nenhum gráfico gerado'; chart.setOption(chartOptions(null), true); message(''); });
+  $('#newGraph').addEventListener('click', () => { $('#graphForm').reset(); selectedProfile = null; yTicks.clear(); openedGraph = null; snapshotSource = null; preview(null); restorePressures(); dirty(); message(''); });
   restorePressures(); await loadProfiles();
   new ResizeObserver(() => { if (chart && $('#profileChart').clientWidth) { chart.resize(); chart.setOption(chartOptions(result, generatedTitle), true); } }).observe($('#profileChart'));
 }

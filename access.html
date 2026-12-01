@@ -48,14 +48,14 @@
         <label><input type="checkbox" name="grantApp" value="wind">Pressão de vento</label>
         <label><input type="checkbox" name="grantApp" value="graphics">Gráficos de perfis</label>
       </fieldset>
-      <fieldset class="permission-fields"><legend>Layouts de gráficos</legend><label><input type="checkbox" name="grantGraphLayout" value="geniall" disabled>Geniall</label></fieldset>
+      <fieldset class="permission-fields"><legend>Recursos dos gráficos</legend><label><input type="checkbox" name="grantGraphLayout" value="geniall" disabled>Layout Geniall</label><label><input type="checkbox" id="grantGraphMemory" disabled>Memória de cálculo</label></fieldset>
       <p class="permission-note">O vidro dentro do cálculo completo também exige a permissão “Espessura de vidro”.</p>
       <label class="inline-check"><input id="grantActive" type="checkbox" checked>Acesso ativo</label>
       <div class="access-buttons"><button class="primary-btn" type="submit" id="saveGrantBtn"><i data-lucide="save" aria-hidden="true"></i>Salvar permissão</button><button class="secondary-btn" type="reset">Limpar</button></div>
       <p id="adminMessage" role="status" hidden></p>
     </form>
     <div class="access-list-heading"><h2>E-mails cadastrados</h2><button class="secondary-btn" id="reloadGrantsBtn" type="button"><i data-lucide="refresh-cw" aria-hidden="true"></i>Atualizar</button></div>
-    <div class="alloy-table-wrap"><table class="alloy-table access-table"><thead><tr><th>E-mail</th><th>Status</th><th>Calculadoras</th><th>Layouts de gráficos</th><th>Ações</th></tr></thead><tbody id="grantsList"></tbody></table></div>
+    <div class="alloy-table-wrap"><table class="alloy-table access-table"><thead><tr><th>E-mail</th><th>Status</th><th>Calculadoras</th><th>Recursos dos gráficos</th><th>Ações</th></tr></thead><tbody id="grantsList"></tbody></table></div>
     <div class="access-list-heading"><h2 id="attemptsHeading">Tentativas sem acesso</h2><button class="secondary-btn" id="reloadAttemptsBtn" type="button"><i data-lucide="refresh-cw" aria-hidden="true"></i>Atualizar</button></div>
     <p class="access-error" id="attemptsMessage" role="status" hidden></p>
     <div class="alloy-table-wrap" role="region" aria-labelledby="attemptsHeading" tabindex="0"><table class="alloy-table access-table attempts-table"><thead><tr><th>Conta Google</th><th>Última tentativa</th><th>Tentativas</th><th>Motivo</th><th>Ações</th></tr></thead><tbody id="attemptsList"><tr><td colspan="5">Carregando tentativas...</td></tr></tbody></table></div>

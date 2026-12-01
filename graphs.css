@@ -39,7 +39,28 @@
 @media (max-width: 760px) { #generateGraphTop { display: none; } }
 .graph-appearance .inline-check { min-height: 38px; font-size: 12px; }
 .graph-appearance input[type="checkbox"] { width: 16px; height: 16px; }
+#autoSpanControl { display: flex; align-items: center; flex-direction: row; gap: 8px; font-size: 12px; }
+#autoSpanControl input { width: 16px; height: 16px; }
+#spanResults { margin-top: 16px; }
+#spanResults table { min-width: 0; }
+#spanResults caption { text-align: left; font-size: 14px; font-weight: 600; padding: 10px 14px; }
+#spanResults th, #spanResults td { padding: 8px; overflow-wrap: anywhere; }
+#spanResults td { font-variant-numeric: tabular-nums; }
 .graph-preview { min-width: 0; }
+.graph-triple.ticks-only { grid-template-columns: minmax(0, 1fr); }
+#graphMemory { margin-top: 18px; border-top: 1px solid var(--border-color); }
+#graphMemory summary { padding: 14px 0; color: var(--blue-dark); font-weight: 600; cursor: pointer; }
+.memory-body { display: grid; gap: 10px; min-width: 0; }
+.memory-model { display: flex; gap: 14px; align-items: center; font-size: 13px; }
+.memory-model svg { flex: none; }
+.memory-model p, #memoryStatus { font-size: 12px; color: var(--medium-gray); }
+#memoryFormulas { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+#memoryFormulas code { font-size: 12px; overflow-wrap: anywhere; }
+.memory-filter { max-width: 320px; }
+#graphMemory td { font-variant-numeric: tabular-nums; }
+#graphMemory td:nth-last-child(2) { font-weight: 600; color: var(--blue-dark); }
+#graphMemory nav { display: flex; justify-content: flex-end; align-items: center; gap: 10px; font-size: 12px; }
+#graphMemory nav button { width: 32px; height: 32px; padding: 5px; }
 .graph-toolbar { min-height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .graph-toolbar > span { font-size: 12px; color: var(--medium-gray); }
 .graph-commands { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

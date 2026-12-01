@@ -1,3 +1,4 @@
+import { plotData, finishChart, sectionProperties } from './graph-model.js';
 import { pressureLabels, normalizeBadgeBaselines } from './graph-labels.js';
 import { technicalChartOptions, technicalChartGrid } from './graph-technical.js';
 
@@ -99,6 +100,7 @@ function image(source) {
 }
 
 function chartSvg(data, width, height, colors) {
+  data = plotData(data);
   const p = data.parameters;
   const grid = { left: 64, right: p.legend ? 112 : 18, top: 12, bottom: 44 };
   const labels = pressureLabels(data, { width: width - grid.left - grid.right, height: height - grid.top - grid.bottom, fontSize: 7.5, fontFamily: FONT });
@@ -106,7 +108,7 @@ function chartSvg(data, width, height, colors) {
   const legendRow = Math.min(18, (height - grid.bottom - 44) / data.curves.length);
   const chart = window.echarts.init(null, null, { renderer: 'svg', ssr: true, width, height });
   try {
-    chart.setOption(data.layout?.kind === 'technical' ? technicalChartOptions(data, { width, height, colors, fontFamily: FONT, report: true }) : {
+    chart.setOption(data.layout?.kind === 'technical' ? technicalChartOptions(data, { width, height, colors, fontFamily: FONT, report: true }) : finishChart({
       animation: false, backgroundColor: '#ffffff', color: colors,
       textStyle: { fontFamily: FONT, fontSize: 8, color: muted },
       grid,
@@ -115,7 +117,7 @@ function chartSvg(data, width, height, colors) {
       xAxis: { type: 'value', name: 'Largura da folha (mm)', nameLocation: 'middle', nameGap: 30, nameTextStyle: { fontSize: 9 }, min: p.x_min, max: p.x_max, interval: p.x_tick, axisLabel: { fontSize: 8, hideOverlap: true, formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e0e6ea', width: 0.6 } }, axisLine: { show: true, lineStyle: { color: '#9eafb9', width: 0.6 } } },
       yAxis: { type: 'value', name: 'Altura do perfil (mm)', nameLocation: 'middle', nameGap: 46, nameTextStyle: { fontSize: 9 }, min: p.y_min, max: p.y_max, interval: p.y_tick, axisLabel: { fontSize: 8, hideOverlap: true, formatter: fmt }, splitLine: { show: p.grid, lineStyle: { color: '#e0e6ea', width: 0.6 } } },
       series: data.curves.map((curve, index) => ({ name: fmt(curve.pressure), type: 'line', data: curve.points, showSymbol: false, smooth: false, clip: true, silent: true, markPoint: labels[index], lineStyle: { width: p.line_width * 0.75 } })),
-    });
+    }, data, true));
     const document = new DOMParser().parseFromString(chart.renderToSVGString(), 'image/svg+xml');
     if (document.querySelector('parsererror')) throw new Error('N\u00e3o foi poss\u00edvel preparar o gr\u00e1fico.');
     if (data.layout?.kind === 'technical') normalizeBadgeBaselines(document.documentElement);
@@ -134,6 +136,7 @@ async function report(data, { title, page, colors }, faces) {
   node(defs, 'style', {}, faces.map((face) => `@font-face{font-family:${FONT};font-style:normal;font-weight:${face.weight};src:url(data:font/ttf;base64,${face.encoded}) format('truetype');}`).join(''));
   node(svg, 'rect', { width, height, fill: '#ffffff' });
   const context = document.createElement('canvas').getContext('2d');
+  const { j, w, inertia, modulus } = sectionProperties(data.profile);
   if (data.layout?.kind === 'technical') {
     const profile = data.profile, left = 49, valueX = 111;
     const chartWidth = width - 60, chartX = 36;
@@ -143,7 +146,7 @@ async function report(data, { title, page, colors }, faces) {
     let baseline = landscape ? 78 : 120;
     text(svg, context, 'Perfil:', left, baseline, { size: 13 });
     baseline = paragraph(svg, context, profile.code, valueX, baseline, landscape ? 310 : 200, { size: 13 }) + 19;
-    for (const [label, value, power] of [['Liga:', profile.alloy], ['Wx:', fmt(profile.wx), '3'], ['Jx:', fmt(profile.jx), '4']]) {
+    for (const [label, value, power] of [['Liga:', profile.alloy], [`${w}:`, fmt(modulus), '3'], [`${j}:`, fmt(inertia), '4']]) {
       text(svg, context, label, left, baseline, { size: 13 });
       const field = text(svg, context, power ? `${value} mm` : value, valueX, baseline, { size: 13, width: landscape ? 310 : 200 });
       if (power) node(field, 'tspan', { dy: -5, 'font-size': 8 }, power);
@@ -168,7 +171,7 @@ async function report(data, { title, page, colors }, faces) {
   const profile = data.profile, identityWidth = inner - 124;
   const codeBottom = paragraph(svg, context, profile.code, margin, 80, identityWidth, { size: 22, weight: 600 });
   const propertiesTop = codeBottom + 25, propertySpacing = 17;
-  const properties = [['Liga', profile.alloy], ['Jx', `${fmt(profile.jx)} mm`, '4'], ['Wx', `${fmt(profile.wx)} mm`, '3'], ['Peso', `${fmt(profile.weight)} kg/m`], ['\u00c1rea', `${fmt(profile.area)} mm`, '2']];
+  const properties = [['Liga', profile.alloy], [j, `${fmt(inertia)} mm`, '4'], [w, `${fmt(modulus)} mm`, '3'], ['Peso', `${fmt(profile.weight)} kg/m`], ['\u00c1rea', `${fmt(profile.area)} mm`, '2']];
   properties.forEach(([label, value, power], i) => {
     const y = propertiesTop + i * propertySpacing;
     const field = text(svg, context, `${label}: ${value}`, margin, y, { size: 8.5, color: muted, width: identityWidth });

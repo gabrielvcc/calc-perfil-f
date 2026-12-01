@@ -1,3 +1,5 @@
+import { isTransom } from './graph-model.js';
+
 function visibleEnd(points, parameters) {
   // Only locate the end of the displayed polyline; the engineering values remain unchanged.
   for (let i = points.length - 1; i >= 0; i--) {
@@ -41,7 +43,12 @@ export function pressureLabels(data, { width, height, fontSize = 10, fontFamily 
   context.font = `${fontSize}px ${fontFamily}`;
   const radius = (fontSize + 4) / 2;
   const clip = codes ? { ...p, y_min: p.y_min + (fontSize + 5) / height * (p.y_max - p.y_min) } : p;
-  const ends = data.curves.map((curve) => visibleEnd(curve.points, clip));
+  const horizontal = isTransom(data.profile);
+  const sides = horizontal ? ['bottom', 'top'] : ['top', 'bottom'];
+  const ends = data.curves.map((curve) => {
+    const end = visibleEnd(curve.points, clip);
+    return end && (end[0] < p.x_min || end[0] > p.x_max) ? null : end;
+  });
   const reservedMarkers = codes ? ends.filter(Boolean).map(([x, y]) => {
     const px = (x - p.x_min) / (p.x_max - p.x_min) * width, py = (p.y_max - y) / (p.y_max - p.y_min) * height;
     return { left: px - radius, right: px + radius, top: py - radius, bottom: py + radius };
@@ -61,7 +68,7 @@ export function pressureLabels(data, { width, height, fontSize = 10, fontFamily 
       context.font = `${pressureSize}px ${fontFamily}`;
       const textWidth = context.measureText(value).width, textHeight = pressureSize + 3;
       const right = x - radius - 4;
-      const side = ['top', 'bottom'].find((position) => {
+      const side = sides.find((position) => {
         const top = position === 'top' ? y - radius - 3 - textHeight : y + radius + 3;
         const labelRect = { left: right - textWidth, right, top, bottom: top + textHeight };
         if (labelRect.left < 0 || labelRect.top < 0 || labelRect.bottom > height) return false;
@@ -74,7 +81,7 @@ export function pressureLabels(data, { width, height, fontSize = 10, fontFamily 
     const textWidth = context.measureText(value).width + 4, textHeight = fontSize + 4;
     const align = x >= textWidth + 8 ? 'right' : 'left', dx = align === 'right' ? -6 : 6;
     const left = x + dx - (align === 'right' ? textWidth : 0);
-    const position = ['top', 'bottom'].find((side) => {
+    const position = (align === 'right' ? sides : ['top', 'bottom']).find((side) => {
       const top = side === 'top' ? y - 5 - textHeight : y + 5;
       const rect = { left, right: left + textWidth, top, bottom: top + textHeight };
       if (rect.left < 0 || rect.right > width || rect.top < 0 || rect.bottom > height) return false;
