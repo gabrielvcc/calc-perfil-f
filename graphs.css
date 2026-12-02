@@ -87,6 +87,7 @@
 .graph-profile-dialog { width: min(700px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--border-color); border-radius: 8px; }
 .graph-profile-dialog form { display: grid; gap: 20px; }
 .profile-description-field { grid-column: 1 / -1; }
+.graph-profile-dialog input[readonly] { background: #edf5f9; color: var(--blue-dark); border-color: #cadfe9; }
 .profile-description-field textarea { width: 100%; padding: 9px; resize: vertical; border: 1px solid var(--border-color); border-radius: 6px; font: inherit; font-size: 12px; }
 .graph-profile-dialog h2 { font-size: 22px; }
 .graph-alloy-info { align-self: end; font-size: 12px; line-height: 1.8; color: var(--medium-gray); }

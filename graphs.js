@@ -11,6 +11,7 @@ let openedGraph = null, snapshotSource = null, editedProfile = null, image = '',
 let exporting = false, generatedRevision = -1;
 let pressureItems = [], pressureColorMode = 'colorful', pressureBaseColor = '#2176c1';
 let layoutRefresh = 0, memory;
+let sectionRevision = 0, sectionTimer;
 const yTicks = new Map();
 const $ = (selector) => root.querySelector(selector);
 const fmt = (value) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -394,11 +395,46 @@ async function openSaved(id) {
 function updateEditorAxis() {
   const fields = $('#profileEditor').elements;
   const { j, w } = sectionProperties({ profile_type: fields.profile_type.value });
-  for (const key of ['jx', 'wx', 'jy', 'wy']) {
+  const distances = fields.profile_type.value === 'travessa' ? ['xesq', 'xdir'] : ['yinf', 'ysup'];
+  for (const key of ['jx', 'wx', 'jy', 'wy', 'yinf', 'ysup', 'xesq', 'xdir']) {
     const field = fields[key];
-    field.disabled = key !== j.toLowerCase() && key !== w.toLowerCase();
+    field.disabled = ![j.toLowerCase(), w.toLowerCase(), ...distances].includes(key);
     field.closest('label').hidden = field.disabled;
   }
+  updateSectionPreview();
+}
+
+function updateSectionPreview() {
+  clearTimeout(sectionTimer);
+  const current = ++sectionRevision;
+  const fields = $('#profileEditor').elements;
+  const horizontal = fields.profile_type.value === 'travessa';
+  const keys = horizontal ? ['jy', 'xesq', 'xdir'] : ['jx', 'yinf', 'ysup'];
+  const output = fields[horizontal ? 'wy' : 'wx'], distances = keys.slice(1).map((key) => fields[key]);
+  const automatic = distances.some((field) => field.value !== '' || field.validity.badInput);
+  if (automatic || output.readOnly) output.value = '';
+  output.readOnly = automatic; output.placeholder = automatic ? 'Calculado' : '';
+  output.required = !automatic;
+  distances.forEach((field) => { field.required = automatic; });
+  const status = $('#profileSectionStatus');
+  status.hidden = true; status.textContent = '';
+  if (!automatic) return;
+  if (keys.some((key) => !fields[key].value || !fields[key].validity.valid || fields[key].valueAsNumber <= 0)) {
+    status.textContent = 'Informe a inércia e as duas distâncias maiores que zero.';
+    status.hidden = false; return;
+  }
+  const values = Object.fromEntries(keys.map((key) => [key, fields[key].value]));
+  values.profile_type = fields.profile_type.value;
+  sectionTimer = setTimeout(async () => {
+    try {
+      const section = await api('section-properties', 'POST', values);
+      if (current !== sectionRevision || !$('#profileEditorDialog').open) return;
+      output.value = section[horizontal ? 'wy' : 'wx'];
+    } catch (error) {
+      if (current !== sectionRevision || !$('#profileEditorDialog').open) return;
+      status.textContent = error.message; status.hidden = false;
+    }
+  }, 300);
 }
 
 function alloyInfo() {
@@ -416,6 +452,7 @@ async function editProfile(id = null) {
   const profile = id ? await api(`profiles/${id}`) : null;
   if (current !== imageRevision || root.hidden) return;
   editedProfile = id; $('#profileEditor').reset();
+  for (const key of ['wx', 'wy']) $('#profileEditor').elements[key].readOnly = false;
   if (profile) for (const [name, value] of Object.entries(profile)) { if ($('#profileEditor').elements[name]) $('#profileEditor').elements[name].value = value ?? ''; }
   if (profile) $('#profileEditor').elements.description.value = description(profile);
   $('#profileEditorTitle').textContent = id ? 'Editar perfil' : 'Cadastrar perfil';
@@ -500,8 +537,11 @@ export async function initializeGraphs(view) {
   $('#newProfile').addEventListener('click', () => editProfile().catch((error) => message(error.message, true)));
   $('#closeProfileEditor').addEventListener('click', () => $('#profileEditorDialog').close());
   $('#profileEditorDialog').addEventListener('click', (event) => { if (event.target === $('#profileEditorDialog')) $('#profileEditorDialog').close(); });
-  $('#profileEditorDialog').addEventListener('close', () => { imageRevision += 1; });
+  $('#profileEditorDialog').addEventListener('close', () => { imageRevision += 1; sectionRevision += 1; clearTimeout(sectionTimer); });
   $('#profileEditor').addEventListener('submit', saveProfile);
+  for (const key of ['jx', 'jy', 'yinf', 'ysup', 'xesq', 'xdir']) {
+    $('#profileEditor').elements[key].addEventListener('input', updateSectionPreview);
+  }
   $('#profileEditor').elements.alloy.addEventListener('change', alloyInfo);
   $('#profileEditor').elements.profile_type.addEventListener('change', updateEditorAxis);
   $('#removeProfileImage').addEventListener('click', () => { imageRevision += 1; $('#profileImageFile').value = ''; imagePreview(''); });
