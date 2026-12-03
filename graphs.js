@@ -162,8 +162,10 @@ function addPressure(focus = true) {
 
 function updateAxes() {
   const horizontal = isTransom(selectedProfile);
+  if (!horizontal) $('#graphForm').elements.auto_span.checked = false;
+  $('#graphForm').elements.auto_span.disabled = !horizontal;
   const auto = $('#graphForm').elements.auto_span.checked;
-  $('#autoSpanControl').hidden = !selectedProfile;
+  $('#autoSpanControl').hidden = !horizontal;
   $('#graphXAxis legend').textContent = horizontal ? 'Largura (mm)' : 'Largura da folha (mm)';
   $('#graphYAxis legend').textContent = horizontal ? 'Pressão de ensaio (Pa)' : 'Altura do perfil (mm)';
   for (const axis of ['x', 'y']) {
@@ -176,7 +178,7 @@ function updateAxes() {
 
 function parameters() {
   const form = $('#graphForm');
-  const horizontal = isTransom(selectedProfile), auto = form.elements.auto_span.checked;
+  const horizontal = isTransom(selectedProfile), auto = horizontal && form.elements.auto_span.checked;
   const keys = ['line_width', 'x_tick', 'y_tick'];
   if (!auto) keys.push('x_min', 'x_max');
   if (!horizontal && !auto) keys.push('y_min', 'y_max');
@@ -378,6 +380,10 @@ async function openSaved(id) {
   $('#graphTitle').value = saved.title;
   $('#graphForm').elements.y_tick.value = saved.parameters.y_tick ?? 200;
   $('#graphForm').elements.x_tick.value = saved.parameters.x_tick ?? 100;
+  for (const key of ['x_min', 'x_max', 'y_min', 'y_max']) {
+    const field = $('#graphForm').elements[key];
+    field.value = saved.parameters[key] ?? field.defaultValue;
+  }
   for (const [name, value] of Object.entries(saved.parameters)) {
     const field = $('#graphForm').elements[name];
     if (field) { if (field.type === 'checkbox') field.checked = value; else field.value = value; }

@@ -1410,6 +1410,12 @@ dialog::backdrop {
 }
 
 /* Shared calculator workspace. */
+.wind-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wind-report-actions .secondary-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wind-report-actions svg { width: 16px; height: 16px; }
+#calculationDetailsDialog .dialog-heading { flex-wrap: wrap; }
+#windReportStatus { font-size: 13px; color: var(--medium-gray); }
+
 [hidden] {
   display: none !important;
 }

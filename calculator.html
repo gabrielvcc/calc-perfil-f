@@ -128,7 +128,7 @@
   </main>
 </div>
 
-<footer class="bottom-bar"><p>developed by <a href="https://github.com/gabrielvcc" target="_blank" rel="noopener">gabrielvc</a> | <a href="#" id="version-link">v2.1.3</a></p></footer>
+<footer class="bottom-bar"><p>developed by <a href="https://github.com/gabrielvcc" target="_blank" rel="noopener">gabrielvc</a> | <a href="#" id="version-link">v2.1.4</a></p></footer>
 
 <dialog class="factor-dialog" id="standardsDialog">
   <div class="dialog-content factor-dialog-content">
@@ -146,12 +146,16 @@
     <div class="dialog-content factor-dialog-content">
       <div class="dialog-heading">
         <div>
-          <p class="eyebrow">Memoria de calculo</p>
-          <h2>Detalhes</h2>
+          <p class="eyebrow">Memória de cálculo</p>
+          <h2>Pressão de vento</h2>
         </div>
-        <button class="icon-btn" type="button" aria-label="Fechar" data-close-dialog>&times;</button>
+        <div class="wind-report-actions">
+          <button class="secondary-btn" id="downloadWindReport" type="button"><i data-lucide="download" aria-hidden="true"></i>Baixar PDF</button>
+          <button class="icon-btn" type="button" aria-label="Fechar" data-close-dialog>&times;</button>
+        </div>
       </div>
 
+      <p id="windReportStatus" role="status" hidden></p>
       <div id="calculationDetailsContent" class="details-grid"></div>
     </div>
   </dialog>

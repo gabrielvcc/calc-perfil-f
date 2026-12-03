@@ -49,6 +49,7 @@ let inputRevision = 0;
 let isCalculating = false;
 let regionRequestId = 0;
 let lastNbrCalculation = null;
+let lastWindReport = null;
 let lastGlassCalculation = null;
 let selectedAlloy = '6060-T5';
 let selectedGlassType = 'monolitico_float';
@@ -288,14 +289,14 @@ function initMap(key) {
   });
 
   if (state.coordinates) {
-    updateMarker(key, state.coordinates.lat, state.coordinates.lng, { recenter: false });
+    updateMarker(key, state.coordinates.lat, state.coordinates.lng, { recenter: false, place: state.place });
   }
 }
 
 function updateMarker(key, lat, lon, options = {}) {
   const state = maps[key];
   const config = mapConfigs[key];
-  const { recenter = true } = options;
+  const { recenter = true, place = '' } = options;
 
   if (!state.instance) {
     return;
@@ -314,6 +315,7 @@ function updateMarker(key, lat, lon, options = {}) {
   const locationChanged = !state.coordinates || state.coordinates.lat !== lat || state.coordinates.lng !== lon;
   state.coordinates = { lat, lng: lon };
   const other = maps[key === 'tabled' ? 'nbr' : 'tabled'];
+  state.place = other.place = place;
   other.coordinates = state.coordinates;
   other.marker?.setLatLng([lat, lon]);
   if (key === 'tabled' && locationChanged) {
@@ -358,7 +360,7 @@ async function searchLocation(key) {
       return;
     }
 
-    updateMarker(key, lat, lon);
+    updateMarker(key, lat, lon, { place: data[0].display_name || address });
   } catch (error) {
     console.error('Erro ao buscar endereço:', error);
     alert('Não foi possível buscar esse endereço agora.');
@@ -813,6 +815,11 @@ async function calculate(event) {
   const revision = inputRevision;
   const method = activeMethod;
   const tool = activeTool;
+  const reportInput = method === 'nbr' ? {
+    inputs: payload, date: new Date(), place: maps.nbr.place || '',
+    zoom: maps.nbr.instance.getZoom(),
+    center: maps.nbr.instance.project([payload.latitude, payload.longitude]),
+  } : null;
   const button = document.querySelector('#calculateBtn');
   isCalculating = true;
   button.disabled = true;
@@ -822,6 +829,7 @@ async function calculate(event) {
     const data = await requestCalculation(method === 'nbr' ? nbrCalcUrl : apiUrl, payload);
     if (method !== activeMethod || tool !== activeTool) return;
     lastCalculation = data;
+    lastWindReport = reportInput ? { ...reportInput, result: data } : null;
     resultsDirty = revision !== inputRevision;
     lastPressure = { value: data.pressao_ensaio, method };
     renderResults(data);
@@ -910,6 +918,7 @@ function openCalculationDetails() {
   }
 
   const dialog = document.querySelector('#calculationDetailsDialog');
+  document.querySelector('#windReportStatus').hidden = true;
   const content = document.querySelector('#calculationDetailsContent');
   const cp = lastNbrCalculation.cp;
   const s2 = lastNbrCalculation.s2;
@@ -1198,6 +1207,20 @@ document.querySelector('#reusePressureBtn').addEventListener('click', () => {
   document.querySelector('#manualPressaoInput').value = lastPressure.value;
   invalidateResults(true);
 });
+document.querySelector('#downloadWindReport')?.addEventListener('click', async (event) => {
+  const report = lastWindReport;
+  if (!report || report.result !== lastNbrCalculation) return;
+  const button = event.currentTarget, status = document.querySelector('#windReportStatus');
+  button.disabled = true; status.hidden = false; status.textContent = 'Preparando o relatório…';
+  try {
+    const { downloadWindReport } = await import('./wind-report.js');
+    const hasMap = await downloadWindReport(report);
+    status.textContent = hasMap ? 'PDF gerado.' : 'PDF gerado com as coordenadas. A imagem do mapa não estava disponível.';
+  } catch (error) {
+    status.textContent = error.message || 'Não foi possível gerar o PDF. Tente novamente.';
+  } finally { button.disabled = false; }
+});
+
 document.querySelector('#togglePressureDetailsBtn')?.addEventListener('click', () => {
   const panel = document.querySelector('#nbrPressurePanel');
   setPressureDetailsCollapsed(!panel.classList.contains('is-collapsed'));

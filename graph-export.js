@@ -1,3 +1,4 @@
+import { pdfCore, loadReportScript } from './pdf-library.js';
 import { plotData, finishChart, sectionProperties } from './graph-model.js';
 import { pressureLabels, normalizeBadgeBaselines } from './graph-labels.js';
 import { technicalChartOptions, technicalChartGrid } from './graph-technical.js';
@@ -27,22 +28,10 @@ function fonts() {
   return fontsReady;
 }
 
-function script(url) {
-  return new Promise((resolve, reject) => {
-    const element = document.createElement('script');
-    const fail = () => { clearTimeout(timer); element.remove(); reject(new Error('N\u00e3o foi poss\u00edvel carregar a exporta\u00e7\u00e3o PDF. Tente novamente.')); };
-    const timer = setTimeout(fail, 30000);
-    element.src = url;
-    element.onload = () => { clearTimeout(timer); resolve(); };
-    element.onerror = fail;
-    document.head.append(element);
-  });
-}
-
 function pdfLibrary() {
   if (!pdfReady) pdfReady = (async () => {
-    if (!window.jspdf?.jsPDF) await script('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js');
-    if (!window.jspdf?.jsPDF.API.svg) await script('https://cdn.jsdelivr.net/npm/svg2pdf.js@2.7.0/dist/svg2pdf.umd.min.js');
+    await pdfCore();
+    if (!window.jspdf?.jsPDF.API.svg) await loadReportScript('https://cdn.jsdelivr.net/npm/svg2pdf.js@2.7.0/dist/svg2pdf.umd.min.js');
     if (!window.jspdf?.jsPDF.API.svg) throw new Error('A exporta\u00e7\u00e3o PDF n\u00e3o est\u00e1 dispon\u00edvel.');
     return window.jspdf.jsPDF;
   })().catch((error) => { pdfReady = null; throw error; });
